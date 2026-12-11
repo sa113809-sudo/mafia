@@ -75,13 +75,14 @@ try{
 }catch(e){$('<h2>تعذّر الاتصال</h2><p>تأكد من لصق إعدادات Firebase وتفعيل الدخول المجهول.</p><small>'+esc(e.message)+'</small>')}
 
 function home(){screen='home';
- $('<h1>مدير لعبة المافيا</h1><p>أنشئ غرفة أو ادخل بالرمز.</p><div class="stack"><button data-a="create">أنا مدير اللعبة: أنشئ غرفة</button><div class="card stack"><input id="nm" placeholder="اسمك" maxlength="20"><input id="cd" placeholder="رمز الغرفة (4 أرقام)" inputmode="numeric" maxlength="4"><button class="sec" data-a="join">أنا لاعب: ادخل الغرفة</button></div>'+(err?'<div class="msg bad">'+esc(err)+'</div>':'')+'</div>');err=''}
+ $('<h1>مدير لعبة المافيا</h1><p>أنشئ غرفة أو ادخل بالرمز. <small>(نسخة 3)</small></p><div class="stack"><button data-a="create">أنا مدير اللعبة: أنشئ غرفة</button><div class="card stack"><input id="nm" placeholder="اسمك" maxlength="20"><input id="cd" placeholder="رمز الغرفة (4 أرقام)" inputmode="numeric" maxlength="4"><button class="sec" data-a="join">أنا لاعب: ادخل الغرفة</button></div>'+(err?'<div class="msg bad">'+esc(err)+'</div>':'')+'</div>');err=''}
 
+const T=(n,p)=>p.catch(e=>{e.message='['+n+'] '+e.message;throw e});
 async function create(){
  let c;for(let i=0;i<8;i++){c=String(Math.floor(1000+Math.random()*9000));
-  if(!(await get(ref(db,'rooms/'+c+'/host'))).exists())break}
- await set(ref(db,'rooms/'+c+'/host'),uid);
- await set(ref(db,'rooms/'+c+'/status'),'lobby');
+  if(!(await T('1-قراءة',get(ref(db,'rooms/'+c+'/host')))).exists())break}
+ await T('2-كتابة المدير',set(ref(db,'rooms/'+c+'/host'),uid));
+ await T('3-كتابة الحالة',set(ref(db,'rooms/'+c+'/status'),'lobby'));
  code=c;isHost=true;screen='lobby';
  onValue(ref(db,'rooms/'+c+'/players'),s=>{players=s.val()||{};if(!manual)counts=suggest(ids().length);if(screen==='lobby')lobby()});
 }

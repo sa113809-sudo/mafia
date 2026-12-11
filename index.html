@@ -80,7 +80,8 @@ function home(){screen='home';
 async function create(){
  let c;for(let i=0;i<8;i++){c=String(Math.floor(1000+Math.random()*9000));
   if(!(await get(ref(db,'rooms/'+c+'/host'))).exists())break}
- await set(ref(db,'rooms/'+c),{host:uid,status:'lobby'});
+ await set(ref(db,'rooms/'+c+'/host'),uid);
+ await set(ref(db,'rooms/'+c+'/status'),'lobby');
  code=c;isHost=true;screen='lobby';
  onValue(ref(db,'rooms/'+c+'/players'),s=>{players=s.val()||{};if(!manual)counts=suggest(ids().length);if(screen==='lobby')lobby()});
 }

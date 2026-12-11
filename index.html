@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>مدير لعبة المافيا</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1424">
+<meta name="mobile-web-app-capable" content="yes">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1424;--card:#1a2038;--ink:#f1ece0;--dim:#99a0b8;--amber:#f2b84b;--mafia:#d9475a;--city:#3fb6a8;--line:#2b3355}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:Tajawal,Tahoma,sans-serif;min-height:100vh;font-size:17px;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+main{max-width:480px;margin:0 auto;padding:20px 18px 40px}
+h1{font-size:30px;font-weight:800;margin:8px 0 4px}h2{font-size:22px;margin:0 0 6px}
+p{color:var(--dim);margin:0 0 16px;line-height:1.6}
+button{font-family:inherit;font-size:18px;font-weight:700;border:0;border-radius:14px;padding:14px 18px;cursor:pointer;background:var(--amber);color:#1b1630;width:100%}
+button.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+input{font-family:inherit;font-size:18px;width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.stack{display:grid;gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:16px}
+.step{width:44px;height:44px;padding:0;font-size:24px;border-radius:12px}
+.cnt{min-width:30px;text-align:center;font-size:22px;font-weight:800}
+.m{color:var(--mafia)}.c{color:var(--city)}
+.msg{font-weight:700;text-align:center;padding:10px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.msg.bad{color:var(--mafia);border-color:var(--mafia)}.msg.ok{color:var(--city);border-color:var(--city)}
+.code{font-size:56px;font-weight:800;letter-spacing:10px;text-align:center;color:var(--amber);direction:ltr}
+.reveal{min-height:60vh;display:grid;place-content:center;text-align:center;gap:14px;border-radius:22px;padding:24px}
+.reveal .role{font-size:44px;font-weight:800}
+.reveal.mafia{background:var(--mafia);color:#fff}.reveal.city{background:var(--city);color:#fff}
+.reveal.hidden{background:var(--card);border:2px dashed var(--line)}
+small{color:var(--dim)}.reveal small{color:#fff;opacity:.9;font-size:17px}
+</style>
+</head>
+<body>
+<main id="app"><p>جاري الاتصال…</p></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getDatabase,ref,set,get,update,remove,onValue} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+// ===== الصق إعدادات مشروعك من Firebase هنا =====
+const firebaseConfig={
+  apiKey:"AIzaSyA5H64ewut08n-59At-uz3Z3Td0UJAX2c0",
+  authDomain:"mafia-game-d83cd.firebaseapp.com",
+  databaseURL:"https://mafia-game-d83cd-default-rtdb.firebaseio.com",
+  projectId:"mafia-game-d83cd",
+  appId:"1:213347248065:web:3aa5d3420e82855493f140"
+};
+// ================================================
+
+const ROLES=[
+ {k:'boss',n:'رئيس المافيا',t:'m'},{k:'mdoc',n:'دكتور المافيا',t:'m'},{k:'mafia',n:'مافيا',t:'m'},
+ {k:'doc',n:'طبيب المدينة',t:'c'},{k:'inv',n:'المحقق',t:'c'},{k:'sniper',n:'القناص',t:'c'},{k:'cit',n:'مواطن',t:'c'}];
+const R={};ROLES.forEach(r=>R[r.k]=r);
+const app$=document.getElementById('app'),$=h=>app$.innerHTML=h;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db,uid,code,isHost=false,players={},counts={},manual=false,assigned=null,myRole=null,shown=false,screen='home',err='';
+
+function suggest(n){
+ const m=Math.floor(n/3),c={boss:0,mdoc:0,mafia:0,doc:0,inv:0,sniper:0,cit:0};
+ if(m>=1)c.boss=1;if(m>=2)c.mdoc=1;if(m>=3)c.mafia=m-2;
+ const rest=n-m;if(rest>=1)c.doc=1;if(rest>=2)c.inv=1;if(rest>=3&&n>=8)c.sniper=1;
+ c.cit=rest-c.doc-c.inv-c.sniper;return c}
+const total=()=>Object.values(counts).reduce((a,b)=>a+b,0);
+const ids=()=>Object.keys(players);
+
+try{
+ const app=initializeApp(firebaseConfig);db=getDatabase(app);
+ const u=await signInAnonymously(getAuth(app));uid=u.user.uid;home();
+}catch(e){$('<h2>تعذّر الاتصال</h2><p>تأكد من لصق إعدادات Firebase وتفعيل الدخول المجهول.</p><small>'+esc(e.message)+'</small>')}
+
+function home(){screen='home';
+ $('<h1>مدير لعبة المافيا</h1><p>أنشئ غرفة أو ادخل بالرمز.</p><div class="stack"><button data-a="create">أنا مدير اللعبة: أنشئ غرفة</button><div class="card stack"><input id="nm" placeholder="اسمك" maxlength="20"><input id="cd" placeholder="رمز الغرفة (4 أرقام)" inputmode="numeric" maxlength="4"><button class="sec" data-a="join">أنا لاعب: ادخل الغرفة</button></div>'+(err?'<div class="msg bad">'+esc(err)+'</div>':'')+'</div>');err=''}
+
+async function create(){
+ let c;for(let i=0;i<8;i++){c=String(Math.floor(1000+Math.random()*9000));
+  if(!(await get(ref(db,'rooms/'+c+'/host'))).exists())break}
+ await set(ref(db,'rooms/'+c),{host:uid,status:'lobby'});
+ code=c;isHost=true;screen='lobby';
+ onValue(ref(db,'rooms/'+c+'/players'),s=>{players=s.val()||{};if(!manual)counts=suggest(ids().length);if(screen==='lobby')lobby()});
+}
+async function join(){
+ const nm=document.getElementById('nm').value.trim(),cd=document.getElementById('cd').value.trim();
+ if(!nm||!/^\d{4}$/.test(cd)){err='اكتب اسمك ورمزًا من 4 أرقام';return home()}
+ const st=await get(ref(db,'rooms/'+cd+'/status'));
+ if(!st.exists()){err='الغرفة غير موجودة';return home()}
+ await set(ref(db,'rooms/'+cd+'/players/'+uid),{name:nm});
+ code=cd;screen='wait';
+ onValue(ref(db,'rooms/'+cd+'/players'),s=>{players=s.val()||{};if(screen==='wait')wait()});
+ onValue(ref(db,'rooms/'+cd+'/roles/'+uid),s=>{myRole=s.val();shown=false;myRole?card():(screen='wait',wait())});
+ wait();
+}
+function wait(){$('<h2>أنت داخل الغرفة '+esc(code)+'</h2><p>انتظر المدير حتى يوزع الأدوار. لا تغلق الصفحة.</p><div class="card"><div class="row"><b>المتصلون</b><span class="cnt">'+ids().length+'</span></div><div class="chips">'+ids().map(i=>'<span class="chip">'+esc(players[i].name)+'</span>').join('')+'</div></div>')}
+function card(){screen='card';
+ if(!shown){$('<div class="reveal hidden"><h2>جاهز؟</h2><p>تأكد أنك وحدك ثم اكشف دورك</p><button data-a="show">اكشف دوري</button></div>');return}
+ const r=R[myRole.role]||{n:'؟',t:'c'},mates=myRole.mates||[];
+ $('<div class="reveal '+(r.t==='m'?'mafia':'city')+'"><small>دورك هو</small><div class="role">'+r.n+'</div>'+(r.t==='m'?'<small>'+(mates.length?'زملاؤك: '+mates.map(esc).join('، '):'أنت المافيا الوحيد')+'</small>':'')+'<button style="background:#fff;color:#1b1630" data-a="hide">أخفِ دوري</button></div>')}
+
+function lobby(){screen='lobby';
+ const n=ids().length,t=total(),d=n-t;
+ const list=ids().map(i=>'<span class="chip">'+esc(players[i].name)+' <a data-a="kick" data-v="'+i+'" style="cursor:pointer">✕</a></span>').join('');
+ const rows=ROLES.map(r=>'<div class="row card"><b class="'+r.t+'">'+r.n+'</b><div class="row" style="gap:8px"><button class="step sec" data-a="chg" data-v="'+r.k+':-1" aria-label="أنقص">−</button><span class="cnt">'+(counts[r.k]||0)+'</span><button class="step sec" data-a="chg" data-v="'+r.k+':1" aria-label="زِد">+</button></div></div>').join('');
+ const msg=n<4?'<div class="msg bad">تحتاج 4 لاعبين على الأقل</div>':d===0?'<div class="msg ok">المجموع '+t+' = عدد اللاعبين '+n+'</div>':'<div class="msg bad">'+(d>0?'ناقص '+d:'زائد '+(-d))+' من الأدوار</div>';
+ $('<p>رمز الغرفة، أعطه للاعبين</p><div class="code">'+esc(code)+'</div><div class="card" style="margin:14px 0"><div class="row"><b>المتصلون</b><span class="cnt">'+n+'</span></div><div class="chips">'+(list||'<small>بانتظار اللاعبين…</small>')+'</div></div><h2>تقسيم الأدوار</h2><div class="stack">'+rows+msg+'<button '+(d||n<4?'disabled':'')+' data-a="deal">وزّع عشوائيًا</button><button class="sec" data-a="reset">استرجاع المقترح</button></div>')}
+function dealt(){screen='dealt';
+ const rows=assigned.map(a=>'<div class="row card"><span>'+esc(a.name)+'</span><b class="'+R[a.role].t+'">'+R[a.role].n+'</b></div>').join('');
+ $('<h2>تم التوزيع</h2><p>كل لاعب يرى دوره على جواله. هذه الأدوار لك وحدك.</p><div class="stack">'+rows+'<button class="sec" data-a="deal">أعد التوزيع العشوائي</button><button class="sec" data-a="newround">جولة جديدة</button></div>')}
+
+async function deal(){
+ const a=[];ROLES.forEach(r=>{for(let i=0;i<(counts[r.k]||0);i++)a.push(r.k)});
+ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+ const id=ids();assigned=id.map((x,i)=>({id:x,name:players[x].name,role:a[i]}));
+ const upd={status:'dealt'},now=Date.now();
+ assigned.forEach(p=>{const mates=R[p.role].t==='m'?assigned.filter(q=>q.id!==p.id&&R[q.role].t==='m').map(q=>q.name+' ('+R[q.role].n+')'):[];
+  upd['roles/'+p.id]={role:p.role,mates,t:now}});
+ await update(ref(db,'rooms/'+code),upd);dealt();
+}
+async function newround(){await remove(ref(db,'rooms/'+code+'/roles'));await set(ref(db,'rooms/'+code+'/status'),'lobby');assigned=null;lobby()}
+
+const A={create,join,
+ show(){shown=true;card()},hide(){shown=false;card()},
+ chg(v){const[k,d]=v.split(':');counts[k]=Math.max(0,(counts[k]||0)+Number(d));manual=true;lobby()},
+ reset(){manual=false;counts=suggest(ids().length);lobby()},
+ kick(v){remove(ref(db,'rooms/'+code+'/players/'+v))},
+ deal,newround};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&A[b.dataset.a])A[b.dataset.a](b.dataset.v)});
+</script>
+</body>
+</html>
